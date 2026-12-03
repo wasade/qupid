@@ -40,6 +40,8 @@ def assess_matches_multivariate(
     distance_matrix: DistanceMatrix,
     permutations: int = 999,
     n_jobs: int = -1,
+    paired: bool = False,
+    seed: int | None = None,
 ) -> None:
     fig_loc = os.path.join(output_dir, "permanova_pvalues.svg")
     fig_loc2 = os.path.join(output_dir, "permanova_pvalues.pdf")
@@ -51,6 +53,8 @@ def assess_matches_multivariate(
         distance_matrix,
         permutations,
         n_jobs,
+        paired=paired,
+        seed=seed,
     )
 
     results_loc = os.path.join(output_dir, "permanova_results.tsv")

@@ -107,6 +107,16 @@ def test_assessment_multivariate(collection, distance_matrix):
     )
 
 
+def test_assessment_multivariate_paired(collection, distance_matrix):
+    qupid.visualizers.assess_matches_multivariate(
+        case_match_collection=collection,
+        distance_matrix=distance_matrix,
+        permutations=99,
+        paired=True,
+        seed=42,
+    )
+
+
 @pytest.mark.parametrize("test", ["t", "mw", "paired-t", "wilcoxon"])
 def test_assessment_univariate(collection, univariate, test):
     qupid.visualizers.assess_matches_univariate(

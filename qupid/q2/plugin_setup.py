@@ -153,10 +153,12 @@ plugin.visualizers.register_function(
         "case_match_collection": "Iterations of one-to-one matchings.",
         "distance_matrix": "Distance matrix with all cases and controls.",
     },
-    parameters={"permutations": Int, "n_jobs": Int},
+    parameters={"permutations": Int, "n_jobs": Int, "paired": Bool, "seed": Int},
     parameter_descriptions={
         "permutations": "Number of PERMANOVA permutations.",
         "n_jobs": DESC.JOBS,
+        "paired": DESC.PAIRED_PERMANOVA,
+        "seed": DESC.SEED,
     },
     name="Run PERMANOVA on all one-to-one matches.",
     description=(
