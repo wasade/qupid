@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from typing import Callable, NamedTuple
 from warnings import warn
 
@@ -12,6 +13,8 @@ from skbio.stats.distance import permanova as _skbio_permanova
 
 from qupid.casematch import CaseMatchCollection, CaseMatchOneToMany, CaseMatchOneToOne
 from qupid._exceptions import MissingSamplesInDistanceMatrixError
+
+_SKBIO_PERMANOVA_HAS_SEED = "seed" in inspect.signature(_skbio_permanova).parameters
 
 
 class _TestEntry(NamedTuple):
@@ -42,6 +45,7 @@ def bulk_permanova(
     permutations: int = 999,
     n_jobs: int = 1,
     parallel_args: dict | None = None,
+    seed: int | None = None,
 ) -> pd.DataFrame:
     """Evaluate PERMANOVA on multiple case-control mappings.
 
@@ -63,16 +67,31 @@ def bulk_permanova(
         https://joblib.readthedocs.io/en/latest/generated/joblib.Parallel.html
     :type parallel_args: dict
 
+    :param seed: Random seed for reproducible p-values. Each mapping gets
+        its own child seed, so results do not depend on ``n_jobs``.
+        Requires scikit-bio >= 0.7. By default does not provide a seed.
+    :type seed: int
+
     :returns: PERMANOVA results for all mappings, including ``r_squared``,
         the fraction of total variation explained by case-control status
     :rtype: pd.DataFrame
     """
+    if seed is not None and not _SKBIO_PERMANOVA_HAS_SEED:
+        raise ValueError(
+            "Seeding PERMANOVA requires scikit-bio >= 0.7. "
+            "Upgrade scikit-bio or omit the seed."
+        )
     if parallel_args is None:
         parallel_args = dict()
 
+    if seed is None:
+        seeds: list = [None] * len(casematches)
+    else:
+        seeds = np.random.SeedSequence(seed).spawn(len(casematches))
+
     pnova_results = Parallel(n_jobs=n_jobs, **parallel_args)(
-        delayed(_single_permanova)(cm, distance_matrix, permutations)
-        for cm in casematches
+        delayed(_single_permanova)(cm, distance_matrix, permutations, s)
+        for cm, s in zip(casematches, seeds)
     )
     pnova_results = pd.DataFrame.from_records(pnova_results)
     pnova_results.columns = [x.replace(" ", "_") for x in pnova_results.columns]
@@ -248,7 +267,10 @@ def _smd(g1: pd.Series, g2: pd.Series) -> float:
 
 
 def _single_permanova(
-    casematch: CaseMatchOneToOne, distance_matrix: DistanceMatrix, permutations: int
+    casematch: CaseMatchOneToOne,
+    distance_matrix: DistanceMatrix,
+    permutations: int,
+    seed: np.random.SeedSequence | None = None,
 ) -> pd.Series:
     """Evaluate PERMANOVA on single case-control mapping.
 
@@ -258,12 +280,17 @@ def _single_permanova(
     :param distance_matrix: Distance matrix of cases and controls
     :type distance_matrix: skbio.DistanceMatrix
 
+    :param permutations: Number of PERMANOVA permutations
+    :type permutations: int
+
+    :param seed: Seed for this mapping's permutations, defaults to None
+    :type seed: np.random.SeedSequence
+
     :returns: PERMANOVA results
     :rtype: pd.Series
     """
-    cases = list(casematch.cases)
-    controls = list(casematch.controls)
-    sample_ids = cases + controls
+    cases, controls = zip(*sorted(casematch.pairs.items()))
+    sample_ids = list(cases + controls)
     # Extract submatrix via numpy fancy indexing — skbio's Cython .filter()
     # rejects read-only mmap arrays passed by joblib's loky workers.
     id_to_idx = {sid: i for i, sid in enumerate(distance_matrix.ids)}
@@ -274,7 +301,8 @@ def _single_permanova(
     dm_arr = distance_matrix.data[np.ix_(idx, idx)].copy()
     sub_dm = DistanceMatrix(dm_arr, ids=sample_ids)
     grouping = ["case"] * len(cases) + ["control"] * len(controls)
-    return _skbio_permanova(sub_dm, grouping, permutations=permutations)
+    seed_kwarg = {} if seed is None else {"seed": int(seed.generate_state(1)[0])}
+    return _skbio_permanova(sub_dm, grouping, permutations=permutations, **seed_kwarg)
 
 
 def _single_univariate_test(

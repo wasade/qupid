@@ -72,6 +72,36 @@ def test_permanova_r_squared_from_sums_of_squares():
     assert res["r_squared"].iloc[0] == pytest.approx(expected)
 
 
+needs_skbio_seed = pytest.mark.skipif(
+    not stats._SKBIO_PERMANOVA_HAS_SEED,
+    reason="scikit-bio < 0.7 permanova has no seed argument",
+)
+
+
+@needs_skbio_seed
+def test_permanova_seed_reproducible(example_collection, example_dm):
+    def run(seed, n_jobs=1):
+        return stats.bulk_permanova(
+            example_collection,
+            example_dm,
+            permutations=99,
+            n_jobs=n_jobs,
+            seed=seed,
+        )["p-value"].sort_index()
+
+    first = run(42)
+    pd.testing.assert_series_equal(first, run(42, n_jobs=2))
+    assert not first.equals(run(7))
+
+
+def test_permanova_seed_unsupported_skbio(example_collection, example_dm, monkeypatch):
+    monkeypatch.setattr(stats, "_SKBIO_PERMANOVA_HAS_SEED", False)
+    with pytest.raises(ValueError, match="scikit-bio >= 0.7"):
+        stats.bulk_permanova(example_collection, example_dm, permutations=9, seed=1)
+    res = stats.bulk_permanova(example_collection, example_dm, permutations=9)
+    assert res.shape[0] == 30
+
+
 @pytest.mark.parametrize("test", ["t", "mw"])
 def test_univariate(example_collection, example_vals, test):
     res = stats.bulk_univariate_test(example_collection, example_vals, test)
