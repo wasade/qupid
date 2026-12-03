@@ -195,13 +195,26 @@ def assess_univariate(matches, values, test, jobs, output):
     help=DESC.PERMUTATIONS,
     show_default=True,
 )
+@click.option(
+    "--paired/--no-paired", default=False, help=DESC.PAIRED_PERMANOVA, show_default=True
+)
+@click.option("-rs", "--random-seed", type=int, help=DESC.SEED, show_default=True)
 @click.option("-j", "--jobs", default=-1, type=int, help=DESC.JOBS, show_default=True)
 @click.option("-o", "--output", type=click.Path(), required=True, help=DESC.OUTPUT)
-def assess_multivariate(matches, distance_matrix, permutations, jobs, output):
+def assess_multivariate(
+    matches, distance_matrix, permutations, paired, random_seed, jobs, output
+):
     """Run PERMANOVA across all case-control matchings."""
     coll = CaseMatchCollection.load(matches)
     dm = DistanceMatrix.read(distance_matrix)
-    res = stats.bulk_permanova(coll, dm, permutations=permutations, n_jobs=jobs)
+    res = stats.bulk_permanova(
+        coll,
+        dm,
+        permutations=permutations,
+        n_jobs=jobs,
+        paired=paired,
+        seed=random_seed,
+    )
     res.to_csv(output, sep="\t", index=True)
     print(f"Results written to {output}")
 
