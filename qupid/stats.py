@@ -63,7 +63,8 @@ def bulk_permanova(
         https://joblib.readthedocs.io/en/latest/generated/joblib.Parallel.html
     :type parallel_args: dict
 
-    :returns: PERMANOVA results for all mappings
+    :returns: PERMANOVA results for all mappings, including ``r_squared``,
+        the fraction of total variation explained by case-control status
     :rtype: pd.DataFrame
     """
     if parallel_args is None:
@@ -75,11 +76,17 @@ def bulk_permanova(
     )
     pnova_results = pd.DataFrame.from_records(pnova_results)
     pnova_results.columns = [x.replace(" ", "_") for x in pnova_results.columns]
+    explained = pnova_results["test_statistic"] * (
+        pnova_results["number_of_groups"] - 1
+    )
+    residual = pnova_results["sample_size"] - pnova_results["number_of_groups"]
+    pnova_results["r_squared"] = explained / (explained + residual)
     pnova_results = pnova_results.sort_values(by="test_statistic", ascending=False)
     col_order = [
         "method_name",
         "test_statistic_name",
         "test_statistic",
+        "r_squared",
         "p-value",
         "sample_size",
         "number_of_groups",

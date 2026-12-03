@@ -46,12 +46,30 @@ def test_permanova(example_collection, example_dm):
         "method_name",
         "test_statistic_name",
         "test_statistic",
+        "r_squared",
         "p-value",
         "sample_size",
         "number_of_groups",
         "number_of_permutations",
     ]
     assert (pnova_res.columns == exp_cols).all()
+
+
+def test_permanova_r_squared_from_sums_of_squares():
+    coords = {"c0": 0.0, "c1": 1.0, "c2": 3.0, "t0": 2.0, "t1": 6.0, "t2": 7.0}
+    ids = list(coords)
+    x = np.array(list(coords.values()))
+    dm = DistanceMatrix(np.abs(x[:, None] - x[None, :]), ids=ids)
+    cm = mm.CaseMatchOneToOne({"c0": {"t0"}, "c1": {"t1"}, "c2": {"t2"}})
+
+    def ss(group):
+        d = dm.filter(group).data
+        return (d**2).sum() / 2 / len(group)
+
+    expected = 1 - (ss(ids[:3]) + ss(ids[3:])) / ss(ids)
+
+    res = stats.bulk_permanova(mm.CaseMatchCollection([cm]), dm, permutations=0)
+    assert res["r_squared"].iloc[0] == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("test", ["t", "mw"])
