@@ -284,6 +284,36 @@ Supported `test` values:
 | `"paired-t"` / `"ttest-rel"` | Paired t-test |
 | `"wilcoxon"` / `"wilcoxon-sr"` | Wilcoxon signed-rank |
 
+#### Effect size and paired PERMANOVA
+
+For multivariate data, `bulk_permanova` runs PERMANOVA on a distance matrix for each matching.
+Every row includes `r_squared`, the fraction of variation in the distance matrix explained by case-control status.
+Pass `paired=True` to permute case and control labels only within matched pairs, which respects the matched design.
+The pseudo-F statistic and `r_squared` match the unpaired test; only the p-value changes.
+Pass `seed` for reproducible p-values.
+Unpaired PERMANOVA with a seed requires scikit-bio >= 0.7.
+
+```python
+from qupid.stats import bulk_permanova
+
+# dm is a skbio.DistanceMatrix containing every case and control
+pnova_results = bulk_permanova(
+    casematches=results,
+    distance_matrix=dm,
+    permutations=999,
+    paired=True,
+    seed=42
+)
+```
+
+```
+          method_name test_statistic_name  test_statistic  r_squared  p-value  sample_size  number_of_groups  number_of_permutations
+6  PERMANOVA (paired)            pseudo-F        2.525792   0.027901    0.082           90                 2                     999
+7  PERMANOVA (paired)            pseudo-F        2.468995   0.027291    0.139           90                 2                     999
+3  PERMANOVA (paired)            pseudo-F        2.075593   0.023043    0.243           90                 2                     999
+..                ...                 ...             ...        ...      ...          ...               ...                     ...
+```
+
 ### Assessing covariate balance
 
 A matched design is only as good as the balance it achieves.
