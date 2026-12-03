@@ -78,14 +78,15 @@ needs_skbio_seed = pytest.mark.skipif(
 )
 
 
-@needs_skbio_seed
-def test_permanova_seed_reproducible(example_collection, example_dm):
+@pytest.mark.parametrize("paired", [pytest.param(False, marks=needs_skbio_seed), True])
+def test_permanova_seed_reproducible(example_collection, example_dm, paired):
     def run(seed, n_jobs=1):
         return stats.bulk_permanova(
             example_collection,
             example_dm,
             permutations=99,
             n_jobs=n_jobs,
+            paired=paired,
             seed=seed,
         )["p-value"].sort_index()
 
@@ -100,6 +101,61 @@ def test_permanova_seed_unsupported_skbio(example_collection, example_dm, monkey
         stats.bulk_permanova(example_collection, example_dm, permutations=9, seed=1)
     res = stats.bulk_permanova(example_collection, example_dm, permutations=9)
     assert res.shape[0] == 30
+    res = stats.bulk_permanova(
+        example_collection, example_dm, permutations=9, paired=True, seed=1
+    )
+    assert res.shape[0] == 30
+
+
+def test_paired_permanova_columns(example_collection, example_dm):
+    res = stats.bulk_permanova(
+        example_collection, example_dm, permutations=9, paired=True
+    )
+    unpaired = stats.bulk_permanova(example_collection, example_dm, permutations=9)
+    assert list(res.columns) == list(unpaired.columns)
+    assert (res["method_name"] == "PERMANOVA (paired)").all()
+    assert (res["test_statistic_name"] == "pseudo-F").all()
+    assert (res["number_of_permutations"] == 9).all()
+    assert (res["sample_size"] == 16).all()
+    np.testing.assert_allclose(
+        res["test_statistic"].sort_index(), unpaired["test_statistic"].sort_index()
+    )
+
+
+def test_paired_permanova_zero_permutations(example_collection, example_dm):
+    res = stats.bulk_permanova(
+        example_collection, example_dm, permutations=0, paired=True
+    )
+    unpaired = stats.bulk_permanova(example_collection, example_dm, permutations=0)
+    assert res["p-value"].isna().all()
+    assert res["r_squared"].notna().all()
+    np.testing.assert_allclose(
+        res["r_squared"].sort_index(), unpaired["r_squared"].sort_index()
+    )
+
+
+@needs_skbio_seed
+def test_paired_permanova_more_powerful_on_paired_data():
+    rng = np.random.default_rng(0)
+    k = 10
+    centers = rng.normal(0, 5, size=(k, 3))
+    shift = np.array([1.0, 0.0, 0.0])
+    cases = centers + shift + rng.normal(0, 0.2, size=(k, 3))
+    ctrls = centers + rng.normal(0, 0.2, size=(k, 3))
+    points = np.vstack([cases, ctrls])
+    ids = [f"case_{i}" for i in range(k)] + [f"ctrl_{i}" for i in range(k)]
+    dm = DistanceMatrix(
+        np.linalg.norm(points[:, None] - points[None, :], axis=-1), ids=ids
+    )
+    coll = mm.CaseMatchCollection(
+        [mm.CaseMatchOneToOne({f"case_{i}": {f"ctrl_{i}"} for i in range(k)})]
+    )
+
+    def p_value(paired):
+        res = stats.bulk_permanova(coll, dm, permutations=999, paired=paired, seed=0)
+        return res["p-value"].iloc[0]
+
+    assert p_value(paired=True) < 0.01 < p_value(paired=False)
 
 
 @pytest.mark.parametrize("test", ["t", "mw"])

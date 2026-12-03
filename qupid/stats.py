@@ -45,6 +45,7 @@ def bulk_permanova(
     permutations: int = 999,
     n_jobs: int = 1,
     parallel_args: dict | None = None,
+    paired: bool = False,
     seed: int | None = None,
 ) -> pd.DataFrame:
     """Evaluate PERMANOVA on multiple case-control mappings.
@@ -67,19 +68,27 @@ def bulk_permanova(
         https://joblib.readthedocs.io/en/latest/generated/joblib.Parallel.html
     :type parallel_args: dict
 
+    :param paired: Whether to restrict permutations to swapping case and
+        control labels within each matched pair, defaults to False. The
+        pseudo-F statistic is unchanged; only the null distribution respects
+        the matching, which is more powerful when matched pairs are similar.
+        With ``permutations=0`` the p-value is NaN.
+    :type paired: bool
+
     :param seed: Random seed for reproducible p-values. Each mapping gets
         its own child seed, so results do not depend on ``n_jobs``.
-        Requires scikit-bio >= 0.7. By default does not provide a seed.
+        Unpaired PERMANOVA with a seed requires scikit-bio >= 0.7. By default
+        does not provide a seed.
     :type seed: int
 
     :returns: PERMANOVA results for all mappings, including ``r_squared``,
         the fraction of total variation explained by case-control status
     :rtype: pd.DataFrame
     """
-    if seed is not None and not _SKBIO_PERMANOVA_HAS_SEED:
+    if seed is not None and not paired and not _SKBIO_PERMANOVA_HAS_SEED:
         raise ValueError(
-            "Seeding PERMANOVA requires scikit-bio >= 0.7. "
-            "Upgrade scikit-bio or omit the seed."
+            "Seeding unpaired PERMANOVA requires scikit-bio >= 0.7. "
+            "Upgrade scikit-bio, omit the seed, or pass paired=True."
         )
     if parallel_args is None:
         parallel_args = dict()
@@ -90,7 +99,7 @@ def bulk_permanova(
         seeds = np.random.SeedSequence(seed).spawn(len(casematches))
 
     pnova_results = Parallel(n_jobs=n_jobs, **parallel_args)(
-        delayed(_single_permanova)(cm, distance_matrix, permutations, s)
+        delayed(_single_permanova)(cm, distance_matrix, permutations, paired, s)
         for cm, s in zip(casematches, seeds)
     )
     pnova_results = pd.DataFrame.from_records(pnova_results)
@@ -270,6 +279,7 @@ def _single_permanova(
     casematch: CaseMatchOneToOne,
     distance_matrix: DistanceMatrix,
     permutations: int,
+    paired: bool = False,
     seed: np.random.SeedSequence | None = None,
 ) -> pd.Series:
     """Evaluate PERMANOVA on single case-control mapping.
@@ -282,6 +292,9 @@ def _single_permanova(
 
     :param permutations: Number of PERMANOVA permutations
     :type permutations: int
+
+    :param paired: Whether to permute labels only within matched pairs
+    :type paired: bool
 
     :param seed: Seed for this mapping's permutations, defaults to None
     :type seed: np.random.SeedSequence
@@ -300,9 +313,35 @@ def _single_permanova(
     idx = [id_to_idx[s] for s in sample_ids]
     dm_arr = distance_matrix.data[np.ix_(idx, idx)].copy()
     sub_dm = DistanceMatrix(dm_arr, ids=sample_ids)
-    grouping = ["case"] * len(cases) + ["control"] * len(controls)
-    seed_kwarg = {} if seed is None else {"seed": int(seed.generate_state(1)[0])}
-    return _skbio_permanova(sub_dm, grouping, permutations=permutations, **seed_kwarg)
+    k = len(cases)
+    grouping = ["case"] * k + ["control"] * k
+
+    if not paired:
+        seed_kwarg = {} if seed is None else {"seed": int(seed.generate_state(1)[0])}
+        return _skbio_permanova(
+            sub_dm, grouping, permutations=permutations, **seed_kwarg
+        )
+
+    def pseudo_f(case_pos: np.ndarray, ctrl_pos: np.ndarray) -> float:
+        labels = np.empty(2 * k, dtype=object)
+        labels[case_pos] = "case"
+        labels[ctrl_pos] = "control"
+        return _skbio_permanova(sub_dm, labels, permutations=0)["test statistic"]
+
+    result = _skbio_permanova(sub_dm, grouping, permutations=0)
+    result["method name"] = "PERMANOVA (paired)"
+    result["number of permutations"] = permutations
+    if permutations > 0:
+        result["p-value"] = ss.permutation_test(
+            (np.arange(k), np.arange(k, 2 * k)),
+            pseudo_f,
+            permutation_type="samples",
+            alternative="greater",
+            vectorized=False,
+            n_resamples=permutations,
+            random_state=np.random.default_rng(seed),
+        ).pvalue
+    return result
 
 
 def _single_univariate_test(
