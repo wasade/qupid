@@ -71,20 +71,26 @@ def bulk_permanova(
     :param paired: Whether to restrict permutations to swapping case and
         control labels within each matched pair, defaults to False. The
         pseudo-F statistic is unchanged; only the null distribution respects
-        the matching, which is more powerful when matched pairs are similar.
-        With ``permutations=0`` the p-value is NaN.
+        the matching (a restricted permutation test, Anderson & ter Braak
+        2003), which is more powerful when matched pairs are similar.
+        With ``permutations=0`` the p-value is NaN. When ``2**pairs`` is no
+        more than ``permutations``, every swap is enumerated, the method
+        name reads ``PERMANOVA (paired, exact)``, and ``seed`` has no
+        effect. The smallest possible paired p-value is ``2 / 2**pairs``.
     :type paired: bool
 
     :param seed: Random seed for reproducible p-values. Each mapping gets
         its own child seed, so results do not depend on ``n_jobs``.
-        Unpaired PERMANOVA with a seed requires scikit-bio >= 0.7. By default
-        does not provide a seed.
+        Must be non-negative. Unpaired PERMANOVA with a seed requires
+        scikit-bio >= 0.7. By default does not provide a seed.
     :type seed: int
 
     :returns: PERMANOVA results for all mappings, including ``r_squared``,
         the fraction of total variation explained by case-control status
     :rtype: pd.DataFrame
     """
+    if seed is not None and seed < 0:
+        raise ValueError(f"seed must be non-negative, got {seed}.")
     if seed is not None and not paired and not _SKBIO_PERMANOVA_HAS_SEED:
         raise ValueError(
             "Seeding unpaired PERMANOVA requires scikit-bio >= 0.7. "
@@ -108,7 +114,10 @@ def bulk_permanova(
         pnova_results["number_of_groups"] - 1
     )
     residual = pnova_results["sample_size"] - pnova_results["number_of_groups"]
-    pnova_results["r_squared"] = explained / (explained + residual)
+    # Zero within-group variation gives F = inf, so R² = 1, not inf/inf.
+    pnova_results["r_squared"] = np.where(
+        np.isinf(explained), 1.0, explained / (explained + residual)
+    )
     pnova_results = pnova_results.sort_values(by="test_statistic", ascending=False)
     col_order = [
         "method_name",
@@ -303,6 +312,12 @@ def _single_permanova(
     :rtype: pd.Series
     """
     cases, controls = zip(*sorted(casematch.pairs.items()))
+    reused = {c for c in controls if controls.count(c) > 1}
+    if reused:
+        raise ValueError(
+            f"Controls {sorted(reused)} are matched to more than one case. "
+            "PERMANOVA needs each control matched to exactly one case."
+        )
     sample_ids = list(cases + controls)
     # Extract submatrix via numpy fancy indexing — skbio's Cython .filter()
     # rejects read-only mmap arrays passed by joblib's loky workers.
@@ -332,7 +347,9 @@ def _single_permanova(
     result["method name"] = "PERMANOVA (paired)"
     result["number of permutations"] = permutations
     if permutations > 0:
-        result["p-value"] = ss.permutation_test(
+        # scipy enumerates all 2**k swaps instead of sampling when that is
+        # no more than the requested permutations.
+        test = ss.permutation_test(
             (np.arange(k), np.arange(k, 2 * k)),
             pseudo_f,
             permutation_type="samples",
@@ -340,7 +357,11 @@ def _single_permanova(
             vectorized=False,
             n_resamples=permutations,
             random_state=np.random.default_rng(seed),
-        ).pvalue
+        )
+        result["p-value"] = test.pvalue
+        result["number of permutations"] = len(test.null_distribution)
+        if 2**k <= permutations:
+            result["method name"] = "PERMANOVA (paired, exact)"
     return result
 
 

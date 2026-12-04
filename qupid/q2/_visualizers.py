@@ -64,7 +64,8 @@ def assess_matches_multivariate(
     sns.histplot(pnova_df["p-value"], ax=ax)
     ax.set_xlabel("p-value")
     ax.set_ylabel("Count")
-    ax.set_title(f"PERMANOVA p-values (n = {permutations})")
+    method = " / ".join(pnova_df["method_name"].unique())
+    ax.set_title(f"{method} p-values (n = {permutations})")
 
     plt.savefig(fig_loc)
     plt.savefig(fig_loc2)

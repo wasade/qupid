@@ -198,7 +198,13 @@ def assess_univariate(matches, values, test, jobs, output):
 @click.option(
     "--paired/--no-paired", default=False, help=DESC.PAIRED_PERMANOVA, show_default=True
 )
-@click.option("-rs", "--random-seed", type=int, help=DESC.SEED, show_default=True)
+@click.option(
+    "-rs",
+    "--random-seed",
+    type=click.IntRange(min=0),
+    help=DESC.PERMANOVA_SEED,
+    show_default=True,
+)
 @click.option("-j", "--jobs", default=-1, type=int, help=DESC.JOBS, show_default=True)
 @click.option("-o", "--output", type=click.Path(), required=True, help=DESC.OUTPUT)
 def assess_multivariate(

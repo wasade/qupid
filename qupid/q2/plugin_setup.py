@@ -10,6 +10,7 @@ from qiime2.plugin import (
     Int,
     MetadataColumn,
     Numeric,
+    Range,
 )
 from q2_types.distance_matrix import DistanceMatrix
 
@@ -153,12 +154,17 @@ plugin.visualizers.register_function(
         "case_match_collection": "Iterations of one-to-one matchings.",
         "distance_matrix": "Distance matrix with all cases and controls.",
     },
-    parameters={"permutations": Int, "n_jobs": Int, "paired": Bool, "seed": Int},
+    parameters={
+        "permutations": Int,
+        "n_jobs": Int,
+        "paired": Bool,
+        "seed": Int % Range(0, None),
+    },
     parameter_descriptions={
         "permutations": "Number of PERMANOVA permutations.",
         "n_jobs": DESC.JOBS,
         "paired": DESC.PAIRED_PERMANOVA,
-        "seed": DESC.SEED,
+        "seed": DESC.PERMANOVA_SEED,
     },
     name="Run PERMANOVA on all one-to-one matches.",
     description=(

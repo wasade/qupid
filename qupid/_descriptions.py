@@ -31,8 +31,13 @@ TEST = (
 PERMUTATIONS = "Number of PERMANOVA permutations."
 PAIRED_PERMANOVA = (
     "Whether to permute case and control labels only within matched pairs, "
-    "which respects the matched design.  Unpaired PERMANOVA with a seed "
-    "requires scikit-bio >= 0.7."
+    "which respects the matched design.  With few pairs every swap is "
+    "enumerated (method 'PERMANOVA (paired, exact)')."
+)
+PERMANOVA_SEED = (
+    "Non-negative integer seed for reproducible p-values.  Seeding unpaired "
+    "PERMANOVA requires scikit-bio >= 0.7 (QIIME 2 2026.10 or later); "
+    "paired PERMANOVA can be seeded on any version."
 )
 CATEGORIES = "Metadata column(s) to include in the covariate-balance report."
 
