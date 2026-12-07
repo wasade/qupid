@@ -36,8 +36,9 @@ PAIRED_PERMANOVA = (
 )
 PERMANOVA_SEED = (
     "Non-negative integer seed for reproducible p-values.  Seeding unpaired "
-    "PERMANOVA requires scikit-bio >= 0.7 (QIIME 2 2026.10 or later); "
-    "paired PERMANOVA can be seeded on any version."
+    "PERMANOVA requires scikit-bio 0.6.3 or later (QIIME 2 2025.10 and "
+    "earlier ship older versions); paired PERMANOVA can be seeded on any "
+    "version."
 )
 CATEGORIES = "Metadata column(s) to include in the covariate-balance report."
 

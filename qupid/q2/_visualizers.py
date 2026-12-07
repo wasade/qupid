@@ -65,7 +65,8 @@ def assess_matches_multivariate(
     ax.set_xlabel("p-value")
     ax.set_ylabel("Count")
     method = " / ".join(pnova_df["method_name"].unique())
-    ax.set_title(f"{method} p-values (n = {permutations})")
+    n_perms = " / ".join(map(str, pnova_df["number_of_permutations"].unique()))
+    ax.set_title(f"{method} p-values (permutations = {n_perms})")
 
     plt.savefig(fig_loc)
     plt.savefig(fig_loc2)

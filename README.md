@@ -290,10 +290,12 @@ For multivariate data, `bulk_permanova` runs PERMANOVA on a distance matrix for 
 Every row includes `r_squared`, the fraction of variation in the distance matrix explained by case-control status.
 Pass `paired=True` to permute case and control labels only within matched pairs, which respects the matched design.
 The pseudo-F statistic and `r_squared` match the unpaired test; only the p-value changes.
-With n pairs there are only 2^n possible swaps, so the smallest paired p-value is 2/2^n: 5 or fewer pairs can never reach p < 0.05.
+With n pairs there are only 2^n possible swaps.
 When 2^n is no more than `permutations`, every swap is enumerated, the method name reads `PERMANOVA (paired, exact)`, and `number_of_permutations` reports 2^n.
+An enumerated test cannot give a p-value below 2/2^n, so 5 or fewer pairs can never reach p < 0.05.
 Pass `seed` for reproducible p-values.
-Unpaired PERMANOVA with a seed requires scikit-bio >= 0.7 (QIIME 2 2026.10 or later); paired PERMANOVA can be seeded on any version.
+Unpaired PERMANOVA with a seed requires scikit-bio 0.6.3 or later; paired PERMANOVA can be seeded on any version.
+From the command line, use `qupid assess-multivariate --paired --random-seed 42`; in QIIME 2, pass `--p-paired --p-seed 42` to `qiime qupid assess-matches-multivariate`.
 
 ```python
 from qupid.stats import bulk_permanova

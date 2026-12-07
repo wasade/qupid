@@ -191,7 +191,7 @@ def assess_univariate(matches, values, test, jobs, output):
     "-p",
     "--permutations",
     default=999,
-    type=int,
+    type=click.IntRange(min=0),
     help=DESC.PERMUTATIONS,
     show_default=True,
 )

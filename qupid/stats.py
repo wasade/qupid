@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+from collections import Counter
 from typing import Callable, NamedTuple
 from warnings import warn
 
@@ -75,26 +76,28 @@ def bulk_permanova(
         2003), which is more powerful when matched pairs are similar.
         With ``permutations=0`` the p-value is NaN. When ``2**pairs`` is no
         more than ``permutations``, every swap is enumerated, the method
-        name reads ``PERMANOVA (paired, exact)``, and ``seed`` has no
-        effect. The smallest possible paired p-value is ``2 / 2**pairs``.
+        name reads ``PERMANOVA (paired, exact)``, ``seed`` has no effect,
+        and the smallest possible p-value is ``2 / 2**pairs``.
     :type paired: bool
 
     :param seed: Random seed for reproducible p-values. Each mapping gets
         its own child seed, so results do not depend on ``n_jobs``.
         Must be non-negative. Unpaired PERMANOVA with a seed requires
-        scikit-bio >= 0.7. By default does not provide a seed.
+        scikit-bio 0.6.3 or later. By default does not provide a seed.
     :type seed: int
 
     :returns: PERMANOVA results for all mappings, including ``r_squared``,
         the fraction of total variation explained by case-control status
     :rtype: pd.DataFrame
     """
+    if permutations < 0:
+        raise ValueError(f"permutations must be non-negative, got {permutations}.")
     if seed is not None and seed < 0:
         raise ValueError(f"seed must be non-negative, got {seed}.")
     if seed is not None and not paired and not _SKBIO_PERMANOVA_HAS_SEED:
         raise ValueError(
-            "Seeding unpaired PERMANOVA requires scikit-bio >= 0.7. "
-            "Upgrade scikit-bio, omit the seed, or pass paired=True."
+            "Seeding unpaired PERMANOVA requires scikit-bio 0.6.3 or later. "
+            "Upgrade scikit-bio, drop the seed, or use paired PERMANOVA."
         )
     if parallel_args is None:
         parallel_args = dict()
@@ -312,7 +315,7 @@ def _single_permanova(
     :rtype: pd.Series
     """
     cases, controls = zip(*sorted(casematch.pairs.items()))
-    reused = {c for c in controls if controls.count(c) > 1}
+    reused = {c for c, n in Counter(controls).items() if n > 1}
     if reused:
         raise ValueError(
             f"Controls {sorted(reused)} are matched to more than one case. "
@@ -349,6 +352,7 @@ def _single_permanova(
     if permutations > 0:
         # scipy enumerates all 2**k swaps instead of sampling when that is
         # no more than the requested permutations.
+        exact = 2**k <= permutations
         test = ss.permutation_test(
             (np.arange(k), np.arange(k, 2 * k)),
             pseudo_f,
@@ -356,12 +360,24 @@ def _single_permanova(
             alternative="greater",
             vectorized=False,
             n_resamples=permutations,
+            batch=1000,
             random_state=np.random.default_rng(seed),
         )
-        result["p-value"] = test.pvalue
-        result["number of permutations"] = len(test.null_distribution)
-        if 2**k <= permutations:
+        null = test.null_distribution
+        observed = result["test statistic"]
+        result["number of permutations"] = len(null)
+        if exact:
             result["method name"] = "PERMANOVA (paired, exact)"
+        if np.isnan(observed):
+            result["p-value"] = np.nan
+        elif np.isinf(observed):
+            # scipy's tie tolerance computes inf - inf = NaN and counts no ties.
+            hits = np.count_nonzero(null == observed)
+            result["p-value"] = (
+                hits / len(null) if exact else (hits + 1) / (len(null) + 1)
+            )
+        else:
+            result["p-value"] = test.pvalue
     return result
 
 

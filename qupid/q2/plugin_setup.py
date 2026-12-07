@@ -155,7 +155,7 @@ plugin.visualizers.register_function(
         "distance_matrix": "Distance matrix with all cases and controls.",
     },
     parameters={
-        "permutations": Int,
+        "permutations": Int % Range(0, None),
         "n_jobs": Int,
         "paired": Bool,
         "seed": Int % Range(0, None),
@@ -169,7 +169,9 @@ plugin.visualizers.register_function(
     name="Run PERMANOVA on all one-to-one matches.",
     description=(
         "Plot the distribution of p-values from PERMANOVA on all one-to-one "
-        "matches (case vs. control)."
+        "matches (case vs. control). The results table also reports R², the "
+        "fraction of variation explained by case-control status. With "
+        "paired, labels are permuted only within matched pairs."
     ),
 )
 

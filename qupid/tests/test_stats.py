@@ -76,7 +76,7 @@ def test_permanova_r_squared_from_sums_of_squares():
 
 needs_skbio_seed = pytest.mark.skipif(
     not stats._SKBIO_PERMANOVA_HAS_SEED,
-    reason="scikit-bio < 0.7 permanova has no seed argument",
+    reason="this scikit-bio permanova has no seed argument",
 )
 
 
@@ -106,7 +106,7 @@ def test_permanova_seed_unsupported_skbio(example_collection, example_dm, monkey
 
     monkeypatch.setattr(stats, "_SKBIO_PERMANOVA_HAS_SEED", False)
     monkeypatch.setattr(stats, "_skbio_permanova", permanova_without_seed)
-    with pytest.raises(ValueError, match="scikit-bio >= 0.7"):
+    with pytest.raises(ValueError, match="scikit-bio 0.6.3"):
         stats.bulk_permanova(example_collection, example_dm, permutations=9, seed=1)
     res = stats.bulk_permanova(example_collection, example_dm, permutations=9)
     assert res.shape[0] == 30
@@ -203,6 +203,49 @@ def test_paired_permanova_reports_sampled_permutations():
     res = stats.bulk_permanova(coll, dm, permutations=50, paired=True, seed=1)
     assert res["method_name"].iloc[0] == "PERMANOVA (paired)"
     assert res["number_of_permutations"].iloc[0] == 50
+
+
+@pytest.mark.parametrize(
+    "permutations, method, count",
+    [(64, "PERMANOVA (paired, exact)", 64), (63, "PERMANOVA (paired)", 63)],
+)
+def test_paired_permanova_exact_boundary(permutations, method, count):
+    coll, dm = _paired_dm(6)
+    res = stats.bulk_permanova(coll, dm, permutations=permutations, paired=True, seed=1)
+    assert res["method_name"].iloc[0] == method
+    assert res["number_of_permutations"].iloc[0] == count
+
+
+def _degenerate_collection():
+    cm = mm.CaseMatchOneToOne({f"c{i}": {f"t{i}"} for i in range(3)})
+    return mm.CaseMatchCollection([cm]), [f"c{i}" for i in range(3)] + [
+        f"t{i}" for i in range(3)
+    ]
+
+
+@pytest.mark.parametrize("permutations, expected", [(999, 2 / 8), (5, 3 / 6)])
+def test_paired_permanova_infinite_f(permutations, expected):
+    coll, ids = _degenerate_collection()
+    groups = np.array([0, 0, 0, 1, 1, 1])
+    dm = DistanceMatrix((groups[:, None] != groups[None, :]).astype(float), ids=ids)
+    res = stats.bulk_permanova(coll, dm, permutations=permutations, paired=True, seed=0)
+    assert np.isinf(res["test_statistic"].iloc[0])
+    if permutations == 999:
+        assert res["p-value"].iloc[0] == pytest.approx(expected)
+    else:
+        assert 1 / 6 <= res["p-value"].iloc[0] <= 1
+
+
+def test_paired_permanova_undefined_f():
+    coll, ids = _degenerate_collection()
+    dm = DistanceMatrix(np.zeros((6, 6)), ids=ids)
+    res = stats.bulk_permanova(coll, dm, permutations=999, paired=True)
+    assert np.isnan(res["p-value"].iloc[0])
+
+
+def test_permanova_rejects_negative_permutations(example_collection, example_dm):
+    with pytest.raises(ValueError, match="permutations must be non-negative"):
+        stats.bulk_permanova(example_collection, example_dm, -1, paired=True)
 
 
 def test_permanova_rejects_reused_control():
