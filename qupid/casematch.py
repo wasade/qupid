@@ -156,7 +156,7 @@ class CaseMatchOneToMany(_BaseCaseMatch):
         # https://numpy.org/doc/stable/reference/random/parallel.html
         child_states = SeedSequence(seed).spawn(iterations)
 
-        all_matches = Parallel(n_jobs=n_jobs, **parallel_args)(
+        all_matches = Parallel(n_jobs=n_jobs, **parallel_args, prefer="threads")(
             delayed(self._get_cm_one_to_one)(G, strict, child_state)
             for child_state in child_states
         )
