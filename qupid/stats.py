@@ -341,6 +341,10 @@ def _single_permanova(
         )
 
     def pseudo_f(case_pos: np.ndarray, ctrl_pos: np.ndarray) -> float:
+        # Swapping every pair gives the same partition. Fix pair 0 so both
+        # get bitwise-identical labels and tie exactly with each other.
+        if case_pos[0] != 0:
+            case_pos, ctrl_pos = ctrl_pos, case_pos
         labels = np.empty(2 * k, dtype=object)
         labels[case_pos] = "case"
         labels[ctrl_pos] = "control"
