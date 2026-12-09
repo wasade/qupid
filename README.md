@@ -284,6 +284,40 @@ Supported `test` values:
 | `"paired-t"` / `"ttest-rel"` | Paired t-test |
 | `"wilcoxon"` / `"wilcoxon-sr"` | Wilcoxon signed-rank |
 
+#### Effect size and paired PERMANOVA
+
+For multivariate data, `bulk_permanova` runs PERMANOVA on a distance matrix for each matching.
+Every row includes `r_squared`, the fraction of variation in the distance matrix explained by case-control status.
+Pass `paired=True` to permute case and control labels only within matched pairs, which respects the matched design.
+The pseudo-F statistic and `r_squared` match the unpaired test; only the p-value changes.
+With n pairs there are only 2^n possible swaps.
+When 2^n is no more than `permutations`, every swap is enumerated, the method name reads `PERMANOVA (paired, exact)`, and `number_of_permutations` reports 2^n.
+An enumerated test cannot give a p-value below 2/2^n, so 5 or fewer pairs can never reach p < 0.05.
+Pass `seed` for reproducible p-values.
+Unpaired PERMANOVA with a seed requires scikit-bio 0.6.3 or later; paired PERMANOVA can be seeded on any version.
+From the command line, use `qupid assess-multivariate --paired --random-seed 42`; in QIIME 2, pass `--p-paired --p-seed 42` to `qiime qupid assess-matches-multivariate`.
+
+```python
+from qupid.stats import bulk_permanova
+
+# dm is a skbio.DistanceMatrix containing every case and control
+pnova_results = bulk_permanova(
+    casematches=results,
+    distance_matrix=dm,
+    permutations=999,
+    paired=True,
+    seed=42
+)
+```
+
+```
+          method_name test_statistic_name  test_statistic  r_squared  p-value  sample_size  number_of_groups  number_of_permutations
+6  PERMANOVA (paired)            pseudo-F        2.525792   0.027901    0.082           90                 2                     999
+7  PERMANOVA (paired)            pseudo-F        2.468995   0.027291    0.139           90                 2                     999
+3  PERMANOVA (paired)            pseudo-F        2.075593   0.023043    0.243           90                 2                     999
+..                ...                 ...             ...        ...      ...          ...               ...                     ...
+```
+
 ### Assessing covariate balance
 
 A matched design is only as good as the balance it achieves.

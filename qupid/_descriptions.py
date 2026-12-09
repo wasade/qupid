@@ -29,6 +29,17 @@ TEST = (
     "'wilcoxon' / 'wilcoxon-sr'."
 )
 PERMUTATIONS = "Number of PERMANOVA permutations."
+PAIRED_PERMANOVA = (
+    "Whether to permute case and control labels only within matched pairs, "
+    "which respects the matched design.  With few pairs every swap is "
+    "enumerated (method 'PERMANOVA (paired, exact)')."
+)
+PERMANOVA_SEED = (
+    "Non-negative integer seed for reproducible p-values.  Seeding unpaired "
+    "PERMANOVA requires scikit-bio 0.6.3 or later (QIIME 2 2025.10 and "
+    "earlier ship older versions); paired PERMANOVA can be seeded on any "
+    "version."
+)
 CATEGORIES = "Metadata column(s) to include in the covariate-balance report."
 
 N_CONTROLS = "Number of distinct controls to assign per case (k in k:1 matching)."

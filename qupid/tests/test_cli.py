@@ -182,6 +182,49 @@ def test_assess_multivariate():
     assert "p-value" in res.columns
 
 
+def test_assess_multivariate_paired_seeded():
+    runner = CliRunner()
+    focus, background = _load_split()
+    ids = list(pd.concat([focus, background]).index)
+    n = len(ids)
+
+    _write_split(focus, background)
+    _run_shuffle(runner, iterations=5)
+
+    rng = np.random.default_rng(1)
+    raw = rng.beta(1, 1, (n, n))
+    DistanceMatrix(np.triu(raw, 1) + np.triu(raw, 1).T, ids=ids).write("dm.tsv")
+
+    outputs = []
+    for output in ["mv_paired_1.tsv", "mv_paired_2.tsv"]:
+        result = runner.invoke(
+            qupid,
+            [
+                "assess-multivariate",
+                "-m",
+                "match.tsv",
+                "-d",
+                "dm.tsv",
+                "-p",
+                99,
+                "--paired",
+                "--random-seed",
+                42,
+                "-j",
+                1,
+                "-o",
+                output,
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        outputs.append(pd.read_table(output, sep="\t", index_col=0))
+
+    first, second = outputs
+    assert "r_squared" in first.columns
+    assert (first["method_name"] == "PERMANOVA (paired)").all()
+    pd.testing.assert_frame_equal(first, second)
+
+
 def test_balance():
     runner = CliRunner()
     focus, background = _load_split()

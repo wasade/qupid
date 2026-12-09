@@ -107,6 +107,21 @@ def test_assessment_multivariate(collection, distance_matrix):
     )
 
 
+def test_assessment_multivariate_paired(collection, distance_matrix, tmp_path):
+    (viz,) = qupid.visualizers.assess_matches_multivariate(
+        case_match_collection=collection,
+        distance_matrix=distance_matrix,
+        permutations=99,
+        paired=True,
+        seed=42,
+    )
+    viz.export_data(tmp_path)
+    res = pd.read_table(tmp_path / "permanova_results.tsv", index_col=0)
+    assert res["method_name"].str.startswith("PERMANOVA (paired").all()
+    assert res["p-value"].between(0, 1).all()
+    assert res["r_squared"].notna().all()
+
+
 @pytest.mark.parametrize("test", ["t", "mw", "paired-t", "wilcoxon"])
 def test_assessment_univariate(collection, univariate, test):
     qupid.visualizers.assess_matches_univariate(

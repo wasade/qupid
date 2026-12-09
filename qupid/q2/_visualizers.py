@@ -40,6 +40,8 @@ def assess_matches_multivariate(
     distance_matrix: DistanceMatrix,
     permutations: int = 999,
     n_jobs: int = -1,
+    paired: bool = False,
+    seed: int | None = None,
 ) -> None:
     fig_loc = os.path.join(output_dir, "permanova_pvalues.svg")
     fig_loc2 = os.path.join(output_dir, "permanova_pvalues.pdf")
@@ -51,6 +53,8 @@ def assess_matches_multivariate(
         distance_matrix,
         permutations,
         n_jobs,
+        paired=paired,
+        seed=seed,
     )
 
     results_loc = os.path.join(output_dir, "permanova_results.tsv")
@@ -60,7 +64,9 @@ def assess_matches_multivariate(
     sns.histplot(pnova_df["p-value"], ax=ax)
     ax.set_xlabel("p-value")
     ax.set_ylabel("Count")
-    ax.set_title(f"PERMANOVA p-values (n = {permutations})")
+    method = " / ".join(pnova_df["method_name"].unique())
+    n_perms = " / ".join(map(str, pnova_df["number_of_permutations"].unique()))
+    ax.set_title(f"{method} p-values (permutations = {n_perms})")
 
     plt.savefig(fig_loc)
     plt.savefig(fig_loc2)

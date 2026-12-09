@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import inspect
+from collections import Counter
 from typing import Callable, NamedTuple
 from warnings import warn
 
@@ -12,6 +14,8 @@ from skbio.stats.distance import permanova as _skbio_permanova
 
 from qupid.casematch import CaseMatchCollection, CaseMatchOneToMany, CaseMatchOneToOne
 from qupid._exceptions import MissingSamplesInDistanceMatrixError
+
+_SKBIO_PERMANOVA_HAS_SEED = "seed" in inspect.signature(_skbio_permanova).parameters
 
 
 class _TestEntry(NamedTuple):
@@ -42,6 +46,8 @@ def bulk_permanova(
     permutations: int = 999,
     n_jobs: int = 1,
     parallel_args: dict | None = None,
+    paired: bool = False,
+    seed: int | None = None,
 ) -> pd.DataFrame:
     """Evaluate PERMANOVA on multiple case-control mappings.
 
@@ -63,23 +69,64 @@ def bulk_permanova(
         https://joblib.readthedocs.io/en/latest/generated/joblib.Parallel.html
     :type parallel_args: dict
 
-    :returns: PERMANOVA results for all mappings
+    :param paired: Whether to restrict permutations to swapping case and
+        control labels within each matched pair, defaults to False. The
+        pseudo-F statistic is unchanged; only the null distribution respects
+        the matching (a restricted permutation test, Anderson & ter Braak
+        2003), which is more powerful when matched pairs are similar.
+        With ``permutations=0`` the p-value is NaN. When ``2**pairs`` is no
+        more than ``permutations``, every swap is enumerated, the method
+        name reads ``PERMANOVA (paired, exact)``, ``seed`` has no effect,
+        and the smallest possible p-value is ``2 / 2**pairs``.
+    :type paired: bool
+
+    :param seed: Random seed for reproducible p-values. Each mapping gets
+        its own child seed, so results do not depend on ``n_jobs``.
+        Must be non-negative. Unpaired PERMANOVA with a seed requires
+        scikit-bio 0.6.3 or later. By default does not provide a seed.
+    :type seed: int
+
+    :returns: PERMANOVA results for all mappings, including ``r_squared``,
+        the fraction of total variation explained by case-control status
     :rtype: pd.DataFrame
     """
+    if permutations < 0:
+        raise ValueError(f"permutations must be non-negative, got {permutations}.")
+    if seed is not None and seed < 0:
+        raise ValueError(f"seed must be non-negative, got {seed}.")
+    if seed is not None and not paired and not _SKBIO_PERMANOVA_HAS_SEED:
+        raise ValueError(
+            "Seeding unpaired PERMANOVA requires scikit-bio 0.6.3 or later. "
+            "Upgrade scikit-bio, drop the seed, or use paired PERMANOVA."
+        )
     if parallel_args is None:
         parallel_args = dict()
 
+    if seed is None:
+        seeds: list = [None] * len(casematches)
+    else:
+        seeds = np.random.SeedSequence(seed).spawn(len(casematches))
+
     pnova_results = Parallel(n_jobs=n_jobs, **parallel_args)(
-        delayed(_single_permanova)(cm, distance_matrix, permutations)
-        for cm in casematches
+        delayed(_single_permanova)(cm, distance_matrix, permutations, paired, s)
+        for cm, s in zip(casematches, seeds)
     )
     pnova_results = pd.DataFrame.from_records(pnova_results)
     pnova_results.columns = [x.replace(" ", "_") for x in pnova_results.columns]
+    explained = pnova_results["test_statistic"] * (
+        pnova_results["number_of_groups"] - 1
+    )
+    residual = pnova_results["sample_size"] - pnova_results["number_of_groups"]
+    # Zero within-group variation gives F = inf, so R² = 1, not inf/inf.
+    pnova_results["r_squared"] = np.where(
+        np.isinf(explained), 1.0, explained / (explained + residual)
+    )
     pnova_results = pnova_results.sort_values(by="test_statistic", ascending=False)
     col_order = [
         "method_name",
         "test_statistic_name",
         "test_statistic",
+        "r_squared",
         "p-value",
         "sample_size",
         "number_of_groups",
@@ -241,7 +288,11 @@ def _smd(g1: pd.Series, g2: pd.Series) -> float:
 
 
 def _single_permanova(
-    casematch: CaseMatchOneToOne, distance_matrix: DistanceMatrix, permutations: int
+    casematch: CaseMatchOneToOne,
+    distance_matrix: DistanceMatrix,
+    permutations: int,
+    paired: bool = False,
+    seed: np.random.SeedSequence | None = None,
 ) -> pd.Series:
     """Evaluate PERMANOVA on single case-control mapping.
 
@@ -251,12 +302,26 @@ def _single_permanova(
     :param distance_matrix: Distance matrix of cases and controls
     :type distance_matrix: skbio.DistanceMatrix
 
+    :param permutations: Number of PERMANOVA permutations
+    :type permutations: int
+
+    :param paired: Whether to permute labels only within matched pairs
+    :type paired: bool
+
+    :param seed: Seed for this mapping's permutations, defaults to None
+    :type seed: np.random.SeedSequence
+
     :returns: PERMANOVA results
     :rtype: pd.Series
     """
-    cases = list(casematch.cases)
-    controls = list(casematch.controls)
-    sample_ids = cases + controls
+    cases, controls = zip(*sorted(casematch.pairs.items()))
+    reused = {c for c, n in Counter(controls).items() if n > 1}
+    if reused:
+        raise ValueError(
+            f"Controls {sorted(reused)} are matched to more than one case. "
+            "PERMANOVA needs each control matched to exactly one case."
+        )
+    sample_ids = list(cases + controls)
     # Extract submatrix via numpy fancy indexing — skbio's Cython .filter()
     # rejects read-only mmap arrays passed by joblib's loky workers.
     id_to_idx = {sid: i for i, sid in enumerate(distance_matrix.ids)}
@@ -266,8 +331,62 @@ def _single_permanova(
     idx = [id_to_idx[s] for s in sample_ids]
     dm_arr = distance_matrix.data[np.ix_(idx, idx)].copy()
     sub_dm = DistanceMatrix(dm_arr, ids=sample_ids)
-    grouping = ["case"] * len(cases) + ["control"] * len(controls)
-    return _skbio_permanova(sub_dm, grouping, permutations=permutations)
+    k = len(cases)
+    grouping = ["case"] * k + ["control"] * k
+
+    if not paired:
+        seed_kwarg = {} if seed is None else {"seed": int(seed.generate_state(1)[0])}
+        return _skbio_permanova(
+            sub_dm, grouping, permutations=permutations, **seed_kwarg
+        )
+
+    # Pseudo-F in numpy rather than skbio: skbio >= 0.7 sums s_W in an OpenMP
+    # loop whose rounding varies between calls, which breaks exact ties
+    # (e.g. swapping every pair gives the same partition as the observed).
+    sq = dm_arr**2
+    s_t = sq.sum() / 2 / (2 * k)
+
+    def pseudo_f(case_pos: np.ndarray, ctrl_pos: np.ndarray) -> float:
+        s_w = (
+            sq[np.ix_(np.sort(case_pos), np.sort(case_pos))].sum()
+            + sq[np.ix_(np.sort(ctrl_pos), np.sort(ctrl_pos))].sum()
+        ) / (2 * k)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return float((s_t - s_w) / (s_w / (2 * k - 2)))
+
+    result = _skbio_permanova(sub_dm, grouping, permutations=0)
+    result["method name"] = "PERMANOVA (paired)"
+    result["number of permutations"] = permutations
+    if permutations > 0:
+        # scipy enumerates all 2**k swaps instead of sampling when that is
+        # no more than the requested permutations.
+        exact = 2**k <= permutations
+        test = ss.permutation_test(
+            (np.arange(k), np.arange(k, 2 * k)),
+            pseudo_f,
+            permutation_type="samples",
+            alternative="greater",
+            vectorized=False,
+            n_resamples=permutations,
+            batch=1000,
+            random_state=np.random.default_rng(seed),
+        )
+        null = test.null_distribution
+        observed = pseudo_f(np.arange(k), np.arange(k, 2 * k))
+        result["number of permutations"] = len(null)
+        if exact:
+            result["method name"] = "PERMANOVA (paired, exact)"
+        if np.isnan(observed):
+            result["p-value"] = np.nan
+        elif np.isinf(observed):
+            # scipy's tie tolerance computes inf - inf = NaN and counts no ties.
+            hits = np.count_nonzero(null == observed)
+            result["p-value"] = (
+                hits / len(null) if exact else (hits + 1) / (len(null) + 1)
+            )
+        else:
+            result["p-value"] = test.pvalue
+    return result
 
 
 def _single_univariate_test(
