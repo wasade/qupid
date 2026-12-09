@@ -340,15 +340,19 @@ def _single_permanova(
             sub_dm, grouping, permutations=permutations, **seed_kwarg
         )
 
+    # Pseudo-F in numpy rather than skbio: skbio >= 0.7 sums s_W in an OpenMP
+    # loop whose rounding varies between calls, which breaks exact ties
+    # (e.g. swapping every pair gives the same partition as the observed).
+    sq = dm_arr**2
+    s_t = sq.sum() / 2 / (2 * k)
+
     def pseudo_f(case_pos: np.ndarray, ctrl_pos: np.ndarray) -> float:
-        # Swapping every pair gives the same partition. Fix pair 0 so both
-        # get bitwise-identical labels and tie exactly with each other.
-        if case_pos[0] != 0:
-            case_pos, ctrl_pos = ctrl_pos, case_pos
-        labels = np.empty(2 * k, dtype=object)
-        labels[case_pos] = "case"
-        labels[ctrl_pos] = "control"
-        return _skbio_permanova(sub_dm, labels, permutations=0)["test statistic"]
+        s_w = (
+            sq[np.ix_(np.sort(case_pos), np.sort(case_pos))].sum()
+            + sq[np.ix_(np.sort(ctrl_pos), np.sort(ctrl_pos))].sum()
+        ) / (2 * k)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return float((s_t - s_w) / (s_w / (2 * k - 2)))
 
     result = _skbio_permanova(sub_dm, grouping, permutations=0)
     result["method name"] = "PERMANOVA (paired)"
@@ -368,7 +372,7 @@ def _single_permanova(
             random_state=np.random.default_rng(seed),
         )
         null = test.null_distribution
-        observed = result["test statistic"]
+        observed = pseudo_f(np.arange(k), np.arange(k, 2 * k))
         result["number of permutations"] = len(null)
         if exact:
             result["method name"] = "PERMANOVA (paired, exact)"
