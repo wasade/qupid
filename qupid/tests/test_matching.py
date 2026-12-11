@@ -40,3 +40,20 @@ def test_hk(simple_graph):
         frozenset((("1", "C"), ("2", "B"), ("3", "A"))),
     }
     assert all_matches == exp_matches
+
+
+def test_hk_surplus_cases_vary():
+    # Four cases compete for two controls. Which two cases go unmatched must
+    # vary with the seed, not follow the cases' sort order.
+    G = nx.Graph()
+    cases = ["1", "2", "3", "4"]
+    for case in cases:
+        G.add_edge(case, "A")
+        G.add_edge(case, "B")
+
+    matched_sets = {
+        frozenset(hopcroft_karp_matching(G, seed=seed, top_nodes=cases))
+        for seed in range(50)
+    }
+    assert all(len(s) == 2 for s in matched_sets)
+    assert set().union(*matched_sets) == set(cases)
