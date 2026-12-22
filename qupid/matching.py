@@ -70,8 +70,12 @@ def hopcroft_karp_matching(
     case, control = bipartite_sets(G, top_nodes)
 
     # Cases & controls come out as sets which are unordered
-    # We sort them here so the random state works
+    # We sort them here so the random state works, then shuffle the cases:
+    # when there are more cases than controls, the cases visited first are
+    # the ones that get matched, so a fixed order would drop the same cases
+    # in every iteration.
     case = sorted(case)
+    rng.shuffle(case)
     control = sorted(control)
     casematches = {v: None for v in case}
     controlmatches = {v: None for v in control}
@@ -88,6 +92,8 @@ def hopcroft_karp_matching(
                     num_matched_pairs += 1
 
     # Strip the entries matched to None
-    casematches = {k: v for k, v in casematches.items() if v is not None}
+    casematches = {
+        k: casematches[k] for k in sorted(casematches) if casematches[k] is not None
+    }
 
     return casematches

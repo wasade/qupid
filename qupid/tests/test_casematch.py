@@ -397,12 +397,12 @@ class TestCaseMatch:
         match_df = all_matched_pairs.to_dataframe()
 
         exp_matrix = {
-            0: ["S0B", "S0B", "S1B", "S1B", "S2B"],
-            1: ["S1B", "S1B", "S2B", "S2B", "S1B"],
-            2: ["S4B", "S4B", "S4B", "S4B", "S4B"],
-            3: ["S5B", "S8B", "S5B", "S6B", "S7B"],
-            4: ["S3B", "S3B", "S3B", "S3B", "S3B"],
-            5: ["S8B", "S6B", "S8B", "S8B", "S8B"],
+            0: ["S0B", "S1B", "S1B", "S2B"],
+            1: ["S1B", "S2B", "S2B", "S1B"],
+            2: ["S4B", "S4B", "S4B", "S4B"],
+            3: ["S7B", "S6B", "S7B", "S7B"],
+            4: ["S3B", "S3B", "S3B", "S3B"],
+            5: ["S8B", "S7B", "S8B", "S8B"],
         }
         exp_df = pd.DataFrame(exp_matrix).T
         exp_df.index = [f"S{x}A" for x in range(6)]
